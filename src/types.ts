@@ -43,7 +43,7 @@ export interface BucketNode {
 export interface UndoEntry {
   id: string;
   timestamp: number;
-  action: 'save' | 'think' | 'delete' | 'return_raw' | 'restore_origin' | 'move' | 'rename';
+  action: 'save' | 'think' | 'delete' | 'return_raw' | 'restore_origin' | 'move' | 'rename' | 'ingest';
   fileName: string;
   fromPath: string;
   toPath: string;
@@ -51,6 +51,7 @@ export interface UndoEntry {
   size: number;
   kind: FileKind;
   bucket: string | null;
+  ingestBatch?: Array<{ fromPath: string; toPath: string; mode: IngestMode }>;
 }
 
 export interface DecisionEvent {

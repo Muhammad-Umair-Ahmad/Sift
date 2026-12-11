@@ -523,6 +523,8 @@ export class WorkspaceManager {
     const cfg = this.config!;
     const effectiveMode = mode || cfg.ingestMode;
     let ingested = 0;
+    let totalBytes = 0;
+    const batch: Array<{ fromPath: string; toPath: string; mode: IngestMode }> = [];
 
     const processEntry = (entryPath: string) => {
       if (!fs.existsSync(entryPath)) return;
@@ -553,6 +555,7 @@ export class WorkspaceManager {
       if (effectiveMode === 'move') {
         this.moveFileSafe(entryPath, dest);
         const destStat = fs.statSync(dest);
+        totalBytes += destStat.size;
         this.origins[dest] = {
           originalPath,
           size: destStat.size,
@@ -563,12 +566,32 @@ export class WorkspaceManager {
         this.writeMeta(false);
       } else {
         fs.copyFileSync(entryPath, dest);
+        totalBytes += stat.size;
       }
+      batch.push({ fromPath: originalPath, toPath: dest, mode: effectiveMode });
       ingested++;
     };
 
     for (const p of sourcePaths) {
       processEntry(p);
+    }
+
+    if (batch.length > 0) {
+      this.undoStack.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        timestamp: Date.now(),
+        action: 'ingest',
+        fileName:
+          batch.length === 1 ? path.basename(batch[0].toPath) : `${batch.length} imported files`,
+        fromPath: batch[0].fromPath,
+        toPath: batch[0].toPath,
+        undoable: true,
+        size: totalBytes,
+        kind: classifyFile(path.extname(batch[0].toPath)),
+        bucket: null,
+        ingestBatch: batch,
+      });
+      this.writeMeta(false);
     }
 
     return { ingested, snapshot: this.getSnapshot() };
@@ -982,7 +1005,40 @@ export class WorkspaceManager {
 
     while (this.undoStack.length > 0) {
       const entry = this.undoStack.pop()!;
-      if (!entry.undoable || !entry.toPath || !fs.existsSync(entry.toPath)) {
+      if (!entry.undoable) continue;
+
+      if (entry.action === 'ingest' && entry.ingestBatch && entry.ingestBatch.length > 0) {
+        let undoneCount = 0;
+        for (const item of entry.ingestBatch) {
+          if (!fs.existsSync(item.toPath)) continue;
+          if (item.mode === 'move') {
+            const origDir = path.dirname(item.fromPath);
+            fs.mkdirSync(origDir, { recursive: true });
+            const restoreTarget = fs.existsSync(item.fromPath)
+              ? this.getUniqueTargetPath(origDir, path.basename(item.fromPath))
+              : item.fromPath;
+            this.moveFileSafe(item.toPath, restoreTarget);
+            delete this.origins[item.toPath];
+          } else {
+            fs.rmSync(item.toPath, { force: true });
+          }
+          undoneCount++;
+        }
+        if (undoneCount === 0) continue;
+        this.writeMeta(false);
+        return {
+          undone: {
+            ...entry,
+            fileName:
+              undoneCount === 1
+                ? path.basename(entry.toPath)
+                : `${undoneCount} imported files`,
+          },
+          snapshot: this.getSnapshot(),
+        };
+      }
+
+      if (!entry.toPath || !fs.existsSync(entry.toPath)) {
         continue;
       }
 

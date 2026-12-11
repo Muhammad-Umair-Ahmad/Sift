@@ -186,7 +186,7 @@ export const App: React.FC = () => {
       setSnapshot(res.snapshot);
       if (res.ingested > 0) {
         showToast(
-          `${snapshot.config.ingestMode === 'move' ? 'Moved' : 'Copied'} ${res.ingested} file${res.ingested === 1 ? '' : 's'} into _Raw`
+          `${snapshot.config.ingestMode === 'move' ? 'Moved' : 'Copied'} ${res.ingested} file${res.ingested === 1 ? '' : 's'} into _Raw (⌘Z to undo)`
         );
       }
     } catch (err) {
@@ -228,7 +228,9 @@ export const App: React.FC = () => {
             ? 'Undid rename of'
             : res.undone.action === 'delete'
               ? 'Restored'
-              : 'Undid move of';
+              : res.undone.action === 'ingest'
+                ? 'Undid import of'
+                : 'Undid move of';
         showToast(`${verb} ${res.undone.fileName}`);
       }
     } catch (err) {
