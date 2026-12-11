@@ -1,0 +1,71 @@
+{
+  "name": "deleter",
+  "productName": "Sift",
+  "version": "1.0.0",
+  "author": "Sift",
+  "description": "Offline macOS file triage & organization studio — swipe, bucket, and analyze any media or document.",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "concurrently -k \"npm:dev:vite\" \"npm:dev:electron\"",
+    "dev:vite": "vite",
+    "dev:electron": "wait-on http://localhost:5173 && tsc -p tsconfig.node.json && ELECTRON_DEV=1 electron .",
+    "build": "tsc -p tsconfig.json && vite build && tsc -p tsconfig.node.json",
+    "start": "npm run build && electron .",
+    "dist:mac": "npm run build && electron-builder --mac dir --config.directories.output=/tmp/sift-release && mkdir -p release && rm -rf release/Sift.app && ditto /tmp/sift-release/mac-arm64/Sift.app release/Sift.app"
+  },
+  "build": {
+    "appId": "com.sift.studio",
+    "productName": "Sift",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "target": [
+        "dmg",
+        "dir"
+      ],
+      "identity": null
+    },
+    "dmg": {
+      "title": "Sift",
+      "contents": [
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    }
+  },
+  "dependencies": {
+    "lucide-react": "^0.469.0",
+    "recharts": "^2.15.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "electron": "^34.0.0",
+    "electron-builder": "^26.18.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "wait-on": "^8.0.2"
+  }
+}

@@ -1,0 +1,46 @@
+# OS & Editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~$*
+~$*
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+
+# Dependencies & virtual environments
+node_modules/
+.venv/
+venv/
+env/
+
+# Python / Jupyter / Test caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ipynb_checkpoints/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime, temp, and build artifacts
+.runtime/
+.playwright-mcp/
+tmp/
+*.aux
+*.log
+*.out
+*.toc
+_TO_DELETE/
+
+# Local organization logs
+ORGANIZATION_PLAN.md
+CHANGELOG.md
+
+release/
+dist/
+dist-electron/
