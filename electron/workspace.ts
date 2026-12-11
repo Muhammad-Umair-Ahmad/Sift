@@ -21,9 +21,11 @@ const APP_STATE_FILENAME = 'sift-app-state.json';
 
 const IMAGE_EXTS = new Set([
   '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.svg', '.ico', '.avif', '.heic', '.heif', '.tiff', '.tif',
+  '.dng', '.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2', '.pef', '.srw', '.jxl', '.jp2', '.tga', '.psd',
 ]);
 const VIDEO_EXTS = new Set([
-  '.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v', '.ogv', '.3gp', '.flv', '.wmv',
+  '.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v', '.ogv', '.3gp', '.3g2', '.flv', '.f4v', '.wmv',
+  '.ts', '.mts', '.m2ts', '.vob', '.mpg', '.mpeg', '.rm', '.rmvb', '.asf', '.divx',
 ]);
 const AUDIO_EXTS = new Set([
   '.mp3', '.wav', '.ogg', '.m4a', '.flac', '.aac', '.wma', '.opus', '.aiff', '.mid',

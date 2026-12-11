@@ -162,6 +162,13 @@ export interface SiftAPI {
   revealInFinder: (filePath: string) => Promise<boolean>;
   openExternal: (filePath: string) => Promise<boolean>;
   quickLook: (filePath: string) => Promise<boolean>;
+  checkForUpdates: () => Promise<{
+    hasUpdate: boolean;
+    currentVersion: string;
+    latestVersion: string;
+    releaseUrl: string;
+  }>;
+  openExternalUrl: (url: string) => Promise<boolean>;
 }
 
 declare global {

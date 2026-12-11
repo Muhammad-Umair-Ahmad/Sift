@@ -29,6 +29,9 @@ const MIME_MAP: Record<string, string> = {
   '.ico': 'image/x-icon',
   '.avif': 'image/avif',
   '.heic': 'image/heic',
+  '.heif': 'image/heif',
+  '.tiff': 'image/tiff',
+  '.tif': 'image/tiff',
   '.mp4': 'video/mp4',
   '.m4v': 'video/mp4',
   '.mov': 'video/quicktime',
@@ -36,6 +39,14 @@ const MIME_MAP: Record<string, string> = {
   '.mkv': 'video/x-matroska',
   '.avi': 'video/x-msvideo',
   '.ogv': 'video/ogg',
+  '.3gp': 'video/3gpp',
+  '.flv': 'video/x-flv',
+  '.wmv': 'video/x-ms-wmv',
+  '.ts': 'video/mp2t',
+  '.mts': 'video/mp2t',
+  '.m2ts': 'video/mp2t',
+  '.mpg': 'video/mpeg',
+  '.mpeg': 'video/mpeg',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
   '.ogg': 'audio/ogg',
@@ -54,21 +65,57 @@ const MIME_MAP: Record<string, string> = {
 let mainWindow: BrowserWindow | null = null;
 let workspaceManager: WorkspaceManager;
 
+const TRANSCODE_IMAGE_EXTS = new Set([
+  '.heic', '.heif', '.tiff', '.tif', '.dng', '.cr2', '.cr3', '.nef', '.arw',
+  '.raf', '.orf', '.rw2', '.pef', '.srw', '.jp2', '.tga', '.psd',
+]);
+
+async function getDisplayableImagePath(filePath: string, ext: string, stat: fs.Stats): Promise<{ path: string; mime: string } | null> {
+  if (process.platform !== 'darwin' || !TRANSCODE_IMAGE_EXTS.has(ext)) return null;
+  const { execFile } = await import('child_process');
+  const { promisify } = await import('util');
+  const crypto = await import('crypto');
+  const os = await import('os');
+  const execFileAsync = promisify(execFile);
+
+  const cacheDir = path.join(os.tmpdir(), 'sift-media-cache');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const key = crypto
+    .createHash('sha1')
+    .update(`${filePath}:${stat.mtimeMs}:${stat.size}`)
+    .digest('hex');
+  const cachedPath = path.join(cacheDir, `${key}.jpg`);
+
+  if (!fs.existsSync(cachedPath)) {
+    await execFileAsync('sips', ['-s', 'format', 'jpeg', filePath, '--out', cachedPath]);
+  }
+  return { path: cachedPath, mime: 'image/jpeg' };
+}
+
 function registerMediaProtocol() {
   protocol.handle('media', async (request) => {
     try {
       const url = new URL(request.url);
       // searchParams.get() already percent-decodes once; do NOT call decodeURIComponent again
-      const filePath = url.searchParams.get('path');
-      if (!filePath) return new Response('Missing path', { status: 400 });
-      if (!fs.existsSync(filePath)) return new Response('Not found', { status: 404 });
+      const rawFilePath = url.searchParams.get('path');
+      if (!rawFilePath) return new Response('Missing path', { status: 400 });
+      if (!fs.existsSync(rawFilePath)) return new Response('Not found', { status: 404 });
 
-      const stat = fs.statSync(filePath);
+      let stat = fs.statSync(rawFilePath);
       if (!stat.isFile()) return new Response('Not a file', { status: 400 });
 
-      const totalSize = stat.size;
+      let filePath = rawFilePath;
       const ext = path.extname(filePath).toLowerCase();
-      const contentType = MIME_MAP[ext] || 'application/octet-stream';
+      let contentType = MIME_MAP[ext] || 'application/octet-stream';
+
+      const transcoded = await getDisplayableImagePath(filePath, ext, stat).catch(() => null);
+      if (transcoded && fs.existsSync(transcoded.path)) {
+        filePath = transcoded.path;
+        contentType = transcoded.mime;
+        stat = fs.statSync(filePath);
+      }
+
+      const totalSize = stat.size;
       const rangeHeader = request.headers.get('range');
 
       if (rangeHeader && totalSize > 0) {

@@ -11,7 +11,8 @@
     "dev:electron": "wait-on http://localhost:5173 && tsc -p tsconfig.node.json && ELECTRON_DEV=1 electron .",
     "build": "tsc -p tsconfig.json && vite build && tsc -p tsconfig.node.json",
     "start": "npm run build && electron .",
-    "dist:mac": "npm run build && electron-builder --mac dir --config.directories.output=/tmp/sift-release && mkdir -p release && rm -rf release/Sift.app && ditto /tmp/sift-release/mac-arm64/Sift.app release/Sift.app"
+    "dist:mac": "npm run build && electron-builder --mac dir --config.directories.output=/tmp/sift-release && mkdir -p release && rm -rf release/Sift.app && ditto /tmp/sift-release/mac-arm64/Sift.app release/Sift.app",
+    "install:mac": "npm run dist:mac && rm -rf /Applications/Sift.app && ditto release/Sift.app /Applications/Sift.app"
   },
   "build": {
     "appId": "com.sift.studio",

@@ -735,6 +735,8 @@ export const App: React.FC = () => {
         onReset={handleResetSession}
         onClose={() => setResetSessionOpen(false)}
       />
+
+      {updateBanner}
     </div>
   );
 };
