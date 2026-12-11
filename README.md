@@ -71,3 +71,10 @@ npm run dist:mac
 # Build release/Sift.app and replace /Applications/Sift.app (quit Sift first)
 npm run install:mac
 ```
+
+---
+
+## Roadmap
+
+- **Folder-Structure-Preserving Ingest:** Option to browse and triage nested folders in place without flattening files into `raw/`.
+- **Large Dataset Virtualization:** Chunked scanning and virtualized lists for workspaces with tens of thousands of files.

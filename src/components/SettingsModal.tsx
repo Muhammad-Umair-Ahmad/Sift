@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { FolderOpen, Undo2, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { FolderOpen, Undo2, X, Check } from 'lucide-react';
 import { IngestMode, WorkspaceConfig } from '../types';
 
 interface SettingsModalProps {
@@ -7,6 +7,7 @@ interface SettingsModalProps {
   config: WorkspaceConfig;
   restorableCount: number;
   onUpdateConfig: (partial: Partial<WorkspaceConfig>) => void;
+  onRenameSession: (rootPath: string, newName: string) => void;
   onRestoreSession: () => void;
   onClose: () => void;
 }
@@ -16,9 +17,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   config,
   restorableCount,
   onUpdateConfig,
+  onRenameSession,
   onRestoreSession,
   onClose,
 }) => {
+  const [nameDraft, setNameDraft] = useState(config.sessionName);
+
+  useEffect(() => {
+    if (open) setNameDraft(config.sessionName);
+  }, [open, config.sessionName]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -65,6 +72,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
+          <div>
+            <div className="micro-label" style={{ marginBottom: 5 }}>
+              Session Name
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                className="input"
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    const trimmed = nameDraft.trim();
+                    if (trimmed && trimmed !== config.sessionName) {
+                      onRenameSession(config.rootPath, trimmed);
+                    }
+                  }
+                }}
+                placeholder="Session name…"
+                style={{ flex: 1, fontSize: 12.5 }}
+              />
+              <button
+                className="btn"
+                disabled={!nameDraft.trim() || nameDraft.trim() === config.sessionName}
+                onClick={() => {
+                  const trimmed = nameDraft.trim();
+                  if (trimmed && trimmed !== config.sessionName) {
+                    onRenameSession(config.rootPath, trimmed);
+                  }
+                }}
+              >
+                <Check size={13} />
+                Save
+              </button>
+            </div>
+          </div>
+
+          <div style={{ height: 1, background: 'var(--border-subtle)' }} />
+
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
             <div>
               <div style={{ fontSize: 13, fontWeight: 500 }}>On File Drop</div>

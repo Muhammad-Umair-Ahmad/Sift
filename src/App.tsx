@@ -28,6 +28,7 @@ import { ExportModal } from './components/ExportModal';
 import { ConfirmModal } from './components/ConfirmModal';
 import { NewSessionModal } from './components/NewSessionModal';
 import { ResetSessionModal } from './components/ResetSessionModal';
+import { BucketGraphModal } from './components/BucketGraphModal';
 
 function formatError(err: unknown): string {
   if (err instanceof Error) return err.message.replace(/^Error invoking remote method '[^']+':\s*Error:\s*/i, '');
@@ -48,6 +49,7 @@ export const App: React.FC = () => {
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [resetSessionOpen, setResetSessionOpen] = useState(false);
+  const [bucketGraphOpen, setBucketGraphOpen] = useState(false);
   const [exportState, setExportState] = useState<{ open: boolean; bucket: string | null }>({
     open: false,
     bucket: null,
@@ -221,7 +223,12 @@ export const App: React.FC = () => {
       const res = await window.sift.undoLast();
       setSnapshot(res.snapshot);
       if (res.undone) {
-        const verb = res.undone.action === 'rename' ? 'Undid rename of' : 'Undid move of';
+        const verb =
+          res.undone.action === 'rename'
+            ? 'Undid rename of'
+            : res.undone.action === 'delete'
+              ? 'Restored'
+              : 'Undid move of';
         showToast(`${verb} ${res.undone.fileName}`);
       }
     } catch (err) {
@@ -271,21 +278,22 @@ export const App: React.FC = () => {
       exportState.open ||
       restoreConfirmOpen ||
       newSessionOpen ||
-      resetSessionOpen;
+      resetSessionOpen ||
+      bucketGraphOpen;
     if (!snapshot || isModalOpen) return;
     const hasUndo = snapshot.undoStack.some((u) => u.undoable);
 
+    const isTextInput = (el: HTMLElement | null) =>
+      Boolean(
+        el &&
+          (el.tagName === 'INPUT' ||
+            el.tagName === 'TEXTAREA' ||
+            el.tagName === 'SELECT' ||
+            el.isContentEditable)
+      );
+
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
+      if (isTextInput(e.target as HTMLElement | null)) return;
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && hasUndo) {
         e.preventDefault();
         handleUndo();
@@ -297,8 +305,21 @@ export const App: React.FC = () => {
         handleOpenSessionsHub();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+
+    const unsubscribeMenuUndo = window.sift.onMenuUndo(() => {
+      const active = document.activeElement as HTMLElement | null;
+      if (isTextInput(active)) {
+        document.execCommand('undo');
+        return;
+      }
+      if (hasUndo) handleUndo();
+    });
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      unsubscribeMenuUndo();
+    };
   }, [
     snapshot,
     settingsOpen,
@@ -306,6 +327,7 @@ export const App: React.FC = () => {
     restoreConfirmOpen,
     newSessionOpen,
     resetSessionOpen,
+    bucketGraphOpen,
     handleUndo,
     handleOpenSessionsHub,
   ]);
@@ -328,6 +350,34 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleMoveBucket = async (sourceBucketPath: string, targetParentPath: string | null) => {
+    try {
+      const res = await window.sift.moveBucket(sourceBucketPath, targetParentPath);
+      const newPath = res.bucketPath;
+      setSnapshot(res.snapshot);
+
+      const remap = (current: string | null): string | null => {
+        if (!current) return current;
+        if (current === sourceBucketPath) return newPath;
+        if (current.startsWith(`${sourceBucketPath}/`)) {
+          return `${newPath}${current.slice(sourceBucketPath.length)}`;
+        }
+        return current;
+      };
+      setActiveBucket((prev) => remap(prev));
+      setSelectedTableBucket((prev) => remap(prev));
+
+      const movedName = newPath.split('/').pop() || newPath;
+      showToast(
+        targetParentPath
+          ? `Moved "${movedName}" into "${targetParentPath.replace(/\//g, ' › ')}"`
+          : `Moved "${movedName}" to main _Saved root`
+      );
+    } catch (err) {
+      showToast(formatError(err), 'warn');
+    }
+  };
+
   const handleBulkMove = async (
     filePaths: string[],
     targetZone: FileZone,
@@ -339,7 +389,9 @@ export const App: React.FC = () => {
       showToast(
         targetZone === 'raw'
           ? `Returned ${filePaths.length} file${filePaths.length === 1 ? '' : 's'} to _Raw`
-          : `Moved ${filePaths.length} file${filePaths.length === 1 ? '' : 's'}`
+          : targetZone === 'deleted'
+            ? `Moved ${filePaths.length} file${filePaths.length === 1 ? '' : 's'} to _Deleted (⌘Z to undo)`
+            : `Moved ${filePaths.length} file${filePaths.length === 1 ? '' : 's'}`
       );
     } catch (err) {
       showToast(formatError(err), 'warn');
@@ -405,6 +457,17 @@ export const App: React.FC = () => {
     try {
       const snap = await window.sift.updateConfig(partial);
       setSnapshot(snap);
+    } catch (err) {
+      showToast(formatError(err), 'warn');
+    }
+  };
+
+  const handleRenameSession = async (rootPath: string, newName: string) => {
+    try {
+      const res = await window.sift.renameSession(rootPath, newName);
+      if (res.snapshot) setSnapshot(res.snapshot);
+      setSessions(res.sessions);
+      showToast(`Renamed session to "${newName.trim()}"`);
     } catch (err) {
       showToast(formatError(err), 'warn');
     }
@@ -489,6 +552,7 @@ export const App: React.FC = () => {
           onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
           onOpenExisting={handleOpenExisting}
           onOpenSession={handleOpenSession}
+          onRenameSession={handleRenameSession}
           onDropFiles={handleWelcomeDrop}
         />
         {toastNode}
@@ -505,7 +569,8 @@ export const App: React.FC = () => {
     exportState.open ||
     restoreConfirmOpen ||
     newSessionOpen ||
-    resetSessionOpen;
+    resetSessionOpen ||
+    bucketGraphOpen;
 
   const viewTitle =
     activeView === 'swipe'
@@ -563,11 +628,14 @@ export const App: React.FC = () => {
         onSelectBucketForTable={setSelectedTableBucket}
         onSetActiveBucket={setActiveBucket}
         onCreateBucket={(rel) => handleCreateBucket(rel, null)}
+        onMoveBucket={handleMoveBucket}
+        onOpenBucketGraph={() => setBucketGraphOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenExport={() => setExportState({ open: true, bucket: null })}
         onOpenSessionsHub={handleOpenSessionsHub}
         onOpenNewSession={() => setNewSessionOpen(true)}
         onOpenResetSession={() => setResetSessionOpen(true)}
+        onRenameSession={handleRenameSession}
         onSwitchSession={handleOpenSession}
         onRevealWorkspace={() => window.sift.revealInFinder(snapshot.config.rootPath)}
         onRevealDeleted={() => window.sift.revealInFinder(snapshot.config.deletedDir)}
@@ -634,6 +702,8 @@ export const App: React.FC = () => {
             onTriage={handleTriage}
             onUndo={handleUndo}
             onCreateBucket={(rel, file) => handleCreateBucket(rel, file)}
+            onMoveBucket={handleMoveBucket}
+            onOpenBucketGraph={() => setBucketGraphOpen(true)}
             onOpenExport={() => setExportState({ open: true, bucket: null })}
             onOpenNewSession={() => setNewSessionOpen(true)}
             onOpenResetSession={() => setResetSessionOpen(true)}
@@ -653,6 +723,8 @@ export const App: React.FC = () => {
             onTriage={handleTriage}
             onUndo={handleUndo}
             onCreateBucket={(rel, file) => handleCreateBucket(rel, file)}
+            onMoveBucket={handleMoveBucket}
+            onOpenBucketGraph={() => setBucketGraphOpen(true)}
           />
         )}
 
@@ -702,6 +774,7 @@ export const App: React.FC = () => {
         config={snapshot.config}
         restorableCount={snapshot.stats.restorableCount}
         onUpdateConfig={handleUpdateConfig}
+        onRenameSession={handleRenameSession}
         onRestoreSession={() => setRestoreConfirmOpen(true)}
         onClose={() => setSettingsOpen(false)}
       />
@@ -734,6 +807,16 @@ export const App: React.FC = () => {
         stats={snapshot.stats}
         onReset={handleResetSession}
         onClose={() => setResetSessionOpen(false)}
+      />
+
+      <BucketGraphModal
+        open={bucketGraphOpen}
+        buckets={snapshot.buckets}
+        activeBucket={activeBucket}
+        onSetActiveBucket={setActiveBucket}
+        onMoveBucket={handleMoveBucket}
+        onCreateBucket={(rel) => handleCreateBucket(rel, null)}
+        onClose={() => setBucketGraphOpen(false)}
       />
 
       {updateBanner}

@@ -1,9 +1,15 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
+import crypto from 'crypto';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { Readable } from 'stream';
 import { WorkspaceManager } from './workspace';
 import { FileZone, IngestMode, WorkspaceConfig } from './types';
+
+const execFileAsync = promisify(execFile);
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -70,49 +76,134 @@ const TRANSCODE_IMAGE_EXTS = new Set([
   '.raf', '.orf', '.rw2', '.pef', '.srw', '.jp2', '.tga', '.psd',
 ]);
 
-const QL_THUMB_EXTS = new Set([
-  '.pages', '.numbers', '.key', '.pptx', '.ppt', '.doc', '.odt', '.odp', '.rtf',
+const SIPS_THUMB_IMAGE_EXTS = new Set([
+  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.avif',
+  ...TRANSCODE_IMAGE_EXTS,
 ]);
 
-async function getDisplayableImagePath(filePath: string, ext: string, stat: fs.Stats): Promise<{ path: string; mime: string } | null> {
+const QL_THUMB_EXTS = new Set([
+  '.pages', '.numbers', '.key', '.pptx', '.ppt', '.doc', '.odt', '.odp', '.rtf',
+  '.pdf', '.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi',
+]);
+
+const MEDIA_CACHE_DIR = path.join(os.tmpdir(), 'sift-media-cache');
+let cacheDirReady = false;
+
+function ensureCacheDir() {
+  if (!cacheDirReady) {
+    fs.mkdirSync(MEDIA_CACHE_DIR, { recursive: true });
+    cacheDirReady = true;
+  }
+}
+
+// Concurrency-limited worker queue so fast scrolling never spawns dozens of sips/qlmanage processes
+const MAX_CONCURRENT_MEDIA_JOBS = 4;
+let activeMediaJobs = 0;
+const mediaJobQueue: Array<() => void> = [];
+const inFlightMediaJobs = new Map<string, Promise<{ path: string; mime: string } | null>>();
+
+function runLimitedMediaJob<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      activeMediaJobs++;
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeMediaJobs--;
+          const next = mediaJobQueue.shift();
+          if (next) next();
+        });
+    };
+    if (activeMediaJobs < MAX_CONCURRENT_MEDIA_JOBS) {
+      start();
+    } else {
+      mediaJobQueue.push(start);
+    }
+  });
+}
+
+async function fileExistsAsync(p: string): Promise<boolean> {
+  try {
+    await fs.promises.access(p, fs.constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function getDisplayableImagePath(
+  filePath: string,
+  ext: string,
+  stat: fs.Stats,
+  thumbSize: number | null
+): Promise<{ path: string; mime: string } | null> {
   if (process.platform !== 'darwin') return null;
-  const isSips = TRANSCODE_IMAGE_EXTS.has(ext);
-  const isQl = QL_THUMB_EXTS.has(ext);
+
+  const wantThumb = thumbSize !== null && thumbSize > 0;
+  const isSips = wantThumb ? SIPS_THUMB_IMAGE_EXTS.has(ext) : TRANSCODE_IMAGE_EXTS.has(ext);
+  const isQl = QL_THUMB_EXTS.has(ext) && (wantThumb || !['.pdf', '.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi'].includes(ext));
   if (!isSips && !isQl) return null;
 
-  const { execFile } = await import('child_process');
-  const { promisify } = await import('util');
-  const crypto = await import('crypto');
-  const os = await import('os');
-  const execFileAsync = promisify(execFile);
-
-  const cacheDir = path.join(os.tmpdir(), 'sift-media-cache');
-  fs.mkdirSync(cacheDir, { recursive: true });
+  ensureCacheDir();
+  const clampedThumb = wantThumb ? Math.min(1200, Math.max(64, Math.round(thumbSize!))) : 0;
   const key = crypto
     .createHash('sha1')
-    .update(`${filePath}:${stat.mtimeMs}:${stat.size}`)
+    .update(`${filePath}:${stat.mtimeMs}:${stat.size}:${clampedThumb}`)
     .digest('hex');
 
-  if (isSips) {
-    const cachedPath = path.join(cacheDir, `${key}.jpg`);
-    if (!fs.existsSync(cachedPath)) {
-      await execFileAsync('sips', ['-s', 'format', 'jpeg', filePath, '--out', cachedPath]);
-    }
-    return { path: cachedPath, mime: 'image/jpeg' };
+  const cachedPath = isSips
+    ? path.join(MEDIA_CACHE_DIR, `${key}.jpg`)
+    : path.join(MEDIA_CACHE_DIR, `${key}.png`);
+  const mime = isSips ? 'image/jpeg' : 'image/png';
+
+  if (await fileExistsAsync(cachedPath)) {
+    return { path: cachedPath, mime };
   }
 
-  const cachedPng = path.join(cacheDir, `${key}.png`);
-  if (!fs.existsSync(cachedPng)) {
-    const qlOutDir = path.join(cacheDir, `ql-${key}`);
-    fs.mkdirSync(qlOutDir, { recursive: true });
-    await execFileAsync('qlmanage', ['-t', '-s', '1600', '-o', qlOutDir, filePath]);
-    const produced = path.join(qlOutDir, `${path.basename(filePath)}.png`);
-    if (fs.existsSync(produced)) {
-      fs.renameSync(produced, cachedPng);
+  const existing = inFlightMediaJobs.get(key);
+  if (existing) return existing;
+
+  const job = runLimitedMediaJob(async (): Promise<{ path: string; mime: string } | null> => {
+    if (await fileExistsAsync(cachedPath)) {
+      return { path: cachedPath, mime };
     }
-    fs.rmSync(qlOutDir, { recursive: true, force: true });
-  }
-  return fs.existsSync(cachedPng) ? { path: cachedPng, mime: 'image/png' } : null;
+    if (isSips) {
+      const tmpOut = `${cachedPath}.${process.pid}.${Date.now()}.tmp.jpg`;
+      const args = clampedThumb > 0
+        ? ['-Z', String(clampedThumb), '-s', 'format', 'jpeg', '-s', 'formatOptions', '76', filePath, '--out', tmpOut]
+        : ['-s', 'format', 'jpeg', filePath, '--out', tmpOut];
+      try {
+        await execFileAsync('sips', args, { timeout: 15000 });
+        await fs.promises.rename(tmpOut, cachedPath);
+        return { path: cachedPath, mime: 'image/jpeg' };
+      } catch {
+        await fs.promises.rm(tmpOut, { force: true }).catch(() => {});
+        return null;
+      }
+    }
+
+    const qlOutDir = path.join(MEDIA_CACHE_DIR, `ql-${key}-${Date.now()}`);
+    await fs.promises.mkdir(qlOutDir, { recursive: true });
+    try {
+      const qlSize = clampedThumb > 0 ? String(clampedThumb) : '1600';
+      await execFileAsync('qlmanage', ['-t', '-s', qlSize, '-o', qlOutDir, filePath], { timeout: 15000 });
+      const produced = path.join(qlOutDir, `${path.basename(filePath)}.png`);
+      if (await fileExistsAsync(produced)) {
+        await fs.promises.rename(produced, cachedPath);
+        return { path: cachedPath, mime: 'image/png' };
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      await fs.promises.rm(qlOutDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }).finally(() => {
+    inFlightMediaJobs.delete(key);
+  });
+
+  inFlightMediaJobs.set(key, job);
+  return job;
 }
 
 function registerMediaProtocol() {
@@ -122,21 +213,38 @@ function registerMediaProtocol() {
       // searchParams.get() already percent-decodes once; do NOT call decodeURIComponent again
       const rawFilePath = url.searchParams.get('path');
       if (!rawFilePath) return new Response('Missing path', { status: 400 });
-      if (!fs.existsSync(rawFilePath)) return new Response('Not found', { status: 404 });
 
-      let stat = fs.statSync(rawFilePath);
+      let stat: fs.Stats;
+      try {
+        stat = await fs.promises.stat(rawFilePath);
+      } catch {
+        return new Response('Not found', { status: 404 });
+      }
       if (!stat.isFile()) return new Response('Not a file', { status: 400 });
+
+      const thumbParam = url.searchParams.get('thumb');
+      const parsedThumb = thumbParam ? parseInt(thumbParam, 10) : NaN;
+      const thumbSize = Number.isFinite(parsedThumb) && parsedThumb > 0 ? parsedThumb : null;
+      const hasVersion = Boolean(url.searchParams.get('v'));
 
       let filePath = rawFilePath;
       const ext = path.extname(filePath).toLowerCase();
       let contentType = MIME_MAP[ext] || 'application/octet-stream';
 
-      const transcoded = await getDisplayableImagePath(filePath, ext, stat).catch(() => null);
-      if (transcoded && fs.existsSync(transcoded.path)) {
+      const transcoded = await getDisplayableImagePath(filePath, ext, stat, thumbSize).catch(() => null);
+      if (transcoded && (await fileExistsAsync(transcoded.path))) {
         filePath = transcoded.path;
         contentType = transcoded.mime;
-        stat = fs.statSync(filePath);
+        stat = await fs.promises.stat(filePath);
+      } else if (thumbSize !== null && !SIPS_THUMB_IMAGE_EXTS.has(ext) && ext !== '.svg' && ext !== '.ico') {
+        // Requested a thumbnail for a non-image (e.g. video/pdf) and qlmanage couldn't produce one
+        return new Response('No thumbnail available', { status: 404 });
       }
+
+      const cacheControl =
+        thumbSize !== null || hasVersion
+          ? 'public, max-age=31536000, immutable'
+          : 'no-store';
 
       const totalSize = stat.size;
       const rangeHeader = request.headers.get('range');
@@ -174,7 +282,7 @@ function registerMediaProtocol() {
               'Content-Length': String(chunkSize),
               'Content-Range': `bytes ${start}-${end}/${totalSize}`,
               'Accept-Ranges': 'bytes',
-              'Cache-Control': 'no-store',
+              'Cache-Control': cacheControl,
             },
           });
         }
@@ -187,7 +295,7 @@ function registerMediaProtocol() {
             'Content-Type': contentType,
             'Content-Length': '0',
             'Accept-Ranges': 'bytes',
-            'Cache-Control': 'no-store',
+            'Cache-Control': cacheControl,
           },
         });
       }
@@ -200,7 +308,7 @@ function registerMediaProtocol() {
           'Content-Type': contentType,
           'Content-Length': String(totalSize),
           'Accept-Ranges': 'bytes',
-          'Cache-Control': 'no-store',
+          'Cache-Control': cacheControl,
         },
       });
     } catch (err) {
@@ -289,6 +397,9 @@ function registerIpcHandlers() {
   ipcMain.handle('workspace:updateConfig', (_event, partial: Partial<WorkspaceConfig>) =>
     workspaceManager.updateConfig(partial)
   );
+  ipcMain.handle('workspace:renameSession', (_event, rootPath: string, newName: string) =>
+    workspaceManager.renameSession(rootPath, newName)
+  );
   ipcMain.handle('workspace:refresh', () => workspaceManager.getSnapshot());
 
   ipcMain.handle('workspace:ingestPaths', (_event, sourcePaths: string[], mode?: IngestMode) =>
@@ -326,6 +437,11 @@ function registerIpcHandlers() {
   ipcMain.handle('workspace:undo', () => workspaceManager.undoLast());
   ipcMain.handle('workspace:createBucket', (_event, relativePath: string) =>
     workspaceManager.createBucket(relativePath)
+  );
+  ipcMain.handle(
+    'workspace:moveBucket',
+    (_event, sourceBucketPath: string, targetParentPath: string | null) =>
+      workspaceManager.moveBucket(sourceBucketPath, targetParentPath)
   );
 
   ipcMain.handle('file:readTextPreview', (_event, filePath: string) =>
@@ -391,6 +507,36 @@ function registerIpcHandlers() {
   });
 }
 
+function registerAppMenu() {
+  if (process.platform !== 'darwin') return;
+  const template: Electron.MenuItemConstructorOptions[] = [
+    { role: 'appMenu' },
+    { role: 'fileMenu' },
+    {
+      label: 'Edit',
+      submenu: [
+        {
+          label: 'Undo',
+          accelerator: 'CmdOrCtrl+Z',
+          click: (_item, win) => {
+            const target = (win as BrowserWindow | undefined) ?? mainWindow;
+            target?.webContents.send('app:undo');
+          },
+        },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' },
+      ],
+    },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 app.whenReady().then(() => {
   if (process.platform === 'darwin' && app.dock) {
     const devIcon = path.join(__dirname, '../build/icon.png');
@@ -399,6 +545,7 @@ app.whenReady().then(() => {
     }
   }
   workspaceManager = new WorkspaceManager(app.getPath('userData'));
+  registerAppMenu();
   registerMediaProtocol();
   registerIpcHandlers();
   createWindow();

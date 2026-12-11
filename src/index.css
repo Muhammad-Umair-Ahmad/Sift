@@ -602,6 +602,164 @@ code {
   opacity: 0.8;
 }
 
+.bucket-chip.dragging {
+  opacity: 0.4;
+}
+
+.bucket-chip.drop-over {
+  border-color: var(--accent-blue);
+  background: var(--bg-active);
+  color: var(--accent-blue);
+  box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.25);
+  transform: scale(1.03);
+}
+
+.sidebar-bucket-drop-over {
+  border-radius: var(--radius-sm);
+  background: var(--bg-active) !important;
+  outline: 1.5px dashed var(--accent-blue);
+}
+
+/* Bucket Graph Modal */
+.bucket-graph-modal {
+  max-width: 880px;
+  width: 92vw;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
+}
+
+.bucket-graph-canvas {
+  flex: 1;
+  min-height: 320px;
+  overflow: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-recessed);
+  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
+  background-size: 20px 20px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.graph-root-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 99px;
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-strong);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
+}
+
+.graph-root-node.active {
+  border-color: var(--accent-blue);
+}
+
+.graph-root-node.drop-candidate {
+  border-style: dashed;
+  border-color: var(--accent-blue);
+}
+
+.graph-root-node.drop-over {
+  border-color: var(--accent-blue);
+  background: var(--bg-active);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.25);
+  transform: scale(1.03);
+}
+
+.graph-root-grid {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.graph-branch {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 190px;
+  max-width: 280px;
+}
+
+.graph-node {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-xs);
+  cursor: grab;
+  transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease, transform 0.12s ease;
+}
+
+.graph-node:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.graph-node.active {
+  border-color: var(--accent-blue);
+  background: var(--bg-surface-elevated);
+}
+
+.graph-node.dragging {
+  opacity: 0.38;
+  cursor: grabbing;
+}
+
+.graph-node.drop-candidate {
+  border-style: dashed;
+}
+
+.graph-node.drop-over {
+  border-color: var(--accent-blue);
+  background: var(--bg-active);
+  box-shadow: 0 0 0 2.5px rgba(0, 122, 255, 0.25);
+  transform: translateY(-1px);
+}
+
+.graph-children {
+  margin-left: 18px;
+  padding-left: 14px;
+  padding-top: 8px;
+  border-left: 1.5px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: calc(100% - 18px);
+}
+
+.graph-children > .graph-branch {
+  position: relative;
+  min-width: 170px;
+  width: 100%;
+}
+
+.graph-children > .graph-branch::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  top: 22px;
+  width: 14px;
+  height: 1.5px;
+  background: var(--border-strong);
+}
+
 /* Drag & Drop Overlay */
 .drop-overlay {
   position: fixed;
@@ -672,6 +830,148 @@ code {
 
 .data-table tr.selected td {
   background: var(--bg-active);
+}
+
+.row-delete-btn:hover:not(:disabled) {
+  color: var(--accent-delete) !important;
+  background: var(--accent-delete-bg) !important;
+}
+
+/* Library Grid & Large Views */
+.library-grid-wrap {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-recessed);
+  position: relative;
+}
+
+.library-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  overflow: hidden;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.12s ease;
+  contain: layout style paint;
+}
+
+.library-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.library-card.selected {
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.25);
+}
+
+.library-card-media {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-media);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.library-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.library-card-check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(18, 18, 22, 0.68);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.12s ease, background 0.12s ease;
+  cursor: pointer;
+}
+
+.library-card:hover .library-card-check,
+.library-card.selected .library-card-check {
+  opacity: 1;
+}
+
+.library-card-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.card-pill-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(18, 18, 22, 0.72);
+  backdrop-filter: blur(8px);
+  color: #f4f4f6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+
+.card-pill-btn:hover {
+  background: rgba(34, 34, 42, 0.92);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.card-pill-btn:active {
+  transform: scale(0.93);
+}
+
+.card-pill-btn.quick-delete {
+  color: #ff6961;
+  border-color: rgba(255, 69, 58, 0.35);
+}
+
+.card-pill-btn.quick-delete:hover {
+  background: var(--accent-delete);
+  border-color: var(--accent-delete);
+  color: #ffffff;
+}
+
+.card-pill-btn.subtle {
+  opacity: 0;
+}
+
+.library-card:hover .card-pill-btn.subtle {
+  opacity: 1;
+}
+
+.library-card-meta {
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
 }
 
 /* Analytics */

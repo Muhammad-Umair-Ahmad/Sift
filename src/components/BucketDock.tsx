@@ -1,7 +1,23 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Check, X } from 'lucide-react';
+import { Plus, Check, X, GitBranch } from 'lucide-react';
 import { BucketNode } from '../types';
 import { flattenBuckets } from '../utils/format';
+
+const BUCKET_DRAG_MIME = 'application/x-sift-bucket';
+
+function getParentPath(bucketPath: string): string | null {
+  const idx = bucketPath.lastIndexOf('/');
+  return idx === -1 ? null : bucketPath.slice(0, idx);
+}
+
+function canDropBucket(sourcePath: string | null, targetParentPath: string | null): boolean {
+  if (!sourcePath) return false;
+  if (getParentPath(sourcePath) === targetParentPath) return false;
+  if (targetParentPath === null) return true;
+  if (targetParentPath === sourcePath) return false;
+  if (targetParentPath.startsWith(`${sourcePath}/`)) return false;
+  return true;
+}
 
 interface BucketDockProps {
   buckets: BucketNode[];
@@ -10,6 +26,8 @@ interface BucketDockProps {
   onSetActiveBucket: (bucketPath: string | null) => void;
   onQuickSaveToBucket: (bucketPath: string | null) => void;
   onCreateBucket: (relativePath: string, saveImmediately: boolean) => void;
+  onMoveBucket: (sourceBucketPath: string, targetParentPath: string | null) => void;
+  onOpenBucketGraph: () => void;
 }
 
 export const BucketDock: React.FC<BucketDockProps> = ({
@@ -19,10 +37,14 @@ export const BucketDock: React.FC<BucketDockProps> = ({
   onSetActiveBucket,
   onQuickSaveToBucket,
   onCreateBucket,
+  onMoveBucket,
+  onOpenBucketGraph,
 }) => {
   const [creating, setCreating] = useState(false);
   const [parentPrefix, setParentPrefix] = useState<string>('');
   const [draftName, setDraftName] = useState('');
+  const [draggingPath, setDraggingPath] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | '__root__' | null>(null);
 
   const flatBuckets = useMemo(() => flattenBuckets(buckets), [buckets]);
 
@@ -113,10 +135,46 @@ export const BucketDock: React.FC<BucketDockProps> = ({
     );
   }
 
+  const handleDragStart = (e: React.DragEvent, bucketPath: string) => {
+    e.stopPropagation();
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData(BUCKET_DRAG_MIME, bucketPath);
+    e.dataTransfer.setData('text/plain', bucketPath);
+    setDraggingPath(bucketPath);
+  };
+
+  const handleDragEnd = () => {
+    setDraggingPath(null);
+    setDropTarget(null);
+  };
+
+  const handleDragOver = (e: React.DragEvent, targetKey: string | '__root__') => {
+    const targetParent = targetKey === '__root__' ? null : targetKey;
+    if (!canDropBucket(draggingPath, targetParent)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    if (dropTarget !== targetKey) setDropTarget(targetKey);
+  };
+
+  const handleDrop = (e: React.DragEvent, targetKey: string | '__root__') => {
+    e.preventDefault();
+    e.stopPropagation();
+    const src = draggingPath || e.dataTransfer.getData(BUCKET_DRAG_MIME);
+    const targetParent = targetKey === '__root__' ? null : targetKey;
+    setDraggingPath(null);
+    setDropTarget(null);
+    if (canDropBucket(src, targetParent)) {
+      onMoveBucket(src, targetParent);
+    }
+  };
+
   return (
     <div className="bucket-strip">
       <button
-        className={`bucket-chip ${activeBucket === null ? 'active' : ''}`}
+        className={`bucket-chip ${activeBucket === null ? 'active' : ''} ${
+          dropTarget === '__root__' ? 'drop-over' : ''
+        }`}
         onClick={(e) => {
           onSetActiveBucket(null);
           if (!e.altKey && hasCurrentFile) onQuickSaveToBucket(null);
@@ -125,7 +183,12 @@ export const BucketDock: React.FC<BucketDockProps> = ({
           e.preventDefault();
           onSetActiveBucket(null);
         }}
-        title="Click (or 0) to save to _Saved · Right-click or Option-click to set default target"
+        onDragOver={(e) => handleDragOver(e, '__root__')}
+        onDragLeave={() => {
+          if (dropTarget === '__root__') setDropTarget(null);
+        }}
+        onDrop={(e) => handleDrop(e, '__root__')}
+        title="Click (or 0) to save to _Saved · Drop any sub-bucket here to move it to root"
       >
         <span>_Saved</span>
         <span className="kbd">0</span>
@@ -134,10 +197,22 @@ export const BucketDock: React.FC<BucketDockProps> = ({
       {flatBuckets.map((b, idx) => {
         const isActive = activeBucket === b.path;
         const hotkey = idx < 9 ? idx + 1 : null;
+        const isDragging = draggingPath === b.path;
+        const isDropOver = dropTarget === b.path;
         return (
           <button
             key={b.path}
-            className={`bucket-chip ${isActive ? 'active' : ''}`}
+            draggable
+            onDragStart={(e) => handleDragStart(e, b.path)}
+            onDragEnd={handleDragEnd}
+            onDragOver={(e) => handleDragOver(e, b.path)}
+            onDragLeave={() => {
+              if (dropTarget === b.path) setDropTarget(null);
+            }}
+            onDrop={(e) => handleDrop(e, b.path)}
+            className={`bucket-chip ${isActive ? 'active' : ''} ${isDragging ? 'dragging' : ''} ${
+              isDropOver ? 'drop-over' : ''
+            }`}
             onClick={(e) => {
               onSetActiveBucket(b.path);
               if (!e.altKey && hasCurrentFile) onQuickSaveToBucket(b.path);
@@ -146,7 +221,7 @@ export const BucketDock: React.FC<BucketDockProps> = ({
               e.preventDefault();
               onSetActiveBucket(b.path);
             }}
-            title={`Click${hotkey ? ` (or ${hotkey})` : ''} to save to _Saved/${b.path} · Right-click or Option-click to set default target`}
+            title={`Click${hotkey ? ` (or ${hotkey})` : ''} to save · Drag onto _Saved or another bucket to move`}
           >
             <span>{b.path.replace(/\//g, ' › ')}</span>
             {hotkey && <span className="kbd">{hotkey}</span>}
@@ -181,6 +256,17 @@ export const BucketDock: React.FC<BucketDockProps> = ({
         <Plus size={11} />
         <span>Bucket</span>
       </button>
+
+      {flatBuckets.length > 0 && (
+        <button
+          className="bucket-chip"
+          onClick={onOpenBucketGraph}
+          title="Open interactive Bucket Map to organize & reparent buckets"
+        >
+          <GitBranch size={11} />
+          <span>Map</span>
+        </button>
+      )}
     </div>
   );
 };

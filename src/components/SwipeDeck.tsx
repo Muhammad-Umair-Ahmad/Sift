@@ -24,6 +24,8 @@ interface SwipeDeckProps {
   ) => Promise<void> | void;
   onUndo: () => void;
   onCreateBucket: (relativePath: string, saveFile: FileItem | null) => void;
+  onMoveBucket: (sourceBucketPath: string, targetParentPath: string | null) => void;
+  onOpenBucketGraph: () => void;
   onOpenExport?: () => void;
   onOpenNewSession?: () => void;
   onOpenResetSession?: () => void;
@@ -43,6 +45,8 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
   onTriage,
   onUndo,
   onCreateBucket,
+  onMoveBucket,
+  onOpenBucketGraph,
   onOpenExport,
   onOpenNewSession,
   onOpenResetSession,
@@ -126,26 +130,35 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
 
       if (!currentFile) return;
 
-      if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') {
+      const consume = () => {
         e.preventDefault();
+        e.stopPropagation();
+        const active = document.activeElement as HTMLElement | null;
+        if (active && (active.tagName === 'VIDEO' || active.tagName === 'AUDIO')) {
+          active.blur();
+        }
+      };
+
+      if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') {
+        consume();
         triggerAction('save');
       } else if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') {
-        e.preventDefault();
+        consume();
         triggerAction('delete');
       } else if ((e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') && mode === 'raw') {
-        e.preventDefault();
+        consume();
         triggerAction('think');
       } else if (e.key === ' ') {
-        e.preventDefault();
+        consume();
         setMediaToggleSignal((n) => n + 1);
       } else if (e.key === '0') {
-        e.preventDefault();
+        consume();
         onSetActiveBucket(null);
         triggerAction('save', null);
       } else if (/^[1-9]$/.test(e.key)) {
         const idx = parseInt(e.key, 10) - 1;
         if (flatBuckets[idx]) {
-          e.preventDefault();
+          consume();
           const bPath = flatBuckets[idx].path;
           onSetActiveBucket(bPath);
           triggerAction('save', bPath);
@@ -153,8 +166,8 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [disabled, currentFile, mode, canUndo, onUndo, triggerAction, flatBuckets, onSetActiveBucket]);
 
   const handlePointerDown = (e: React.PointerEvent) => {
@@ -535,6 +548,8 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
           onCreateBucket={(relPath, saveNow) =>
             onCreateBucket(relPath, saveNow ? currentFile : null)
           }
+          onMoveBucket={onMoveBucket}
+          onOpenBucketGraph={onOpenBucketGraph}
         />
       </div>
     </div>

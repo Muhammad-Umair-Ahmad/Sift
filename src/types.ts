@@ -122,6 +122,10 @@ export interface SiftAPI {
   openWorkspace: (rootPath: string) => Promise<WorkspaceSnapshot>;
   createStagingSession: (customName?: string) => Promise<WorkspaceSnapshot>;
   updateConfig: (partial: Partial<WorkspaceConfig>) => Promise<WorkspaceSnapshot>;
+  renameSession: (
+    rootPath: string,
+    newName: string
+  ) => Promise<{ snapshot: WorkspaceSnapshot | null; sessions: SessionSummary[] }>;
   refreshWorkspace: () => Promise<WorkspaceSnapshot>;
   ingestPaths: (
     sourcePaths: string[],
@@ -158,6 +162,10 @@ export interface SiftAPI {
   createBucket: (
     relativePath: string
   ) => Promise<{ bucketPath: string; snapshot: WorkspaceSnapshot }>;
+  moveBucket: (
+    sourceBucketPath: string,
+    targetParentPath: string | null
+  ) => Promise<{ bucketPath: string; snapshot: WorkspaceSnapshot }>;
   readTextPreview: (filePath: string) => Promise<{ content: string; truncated: boolean }>;
   revealInFinder: (filePath: string) => Promise<boolean>;
   openExternal: (filePath: string) => Promise<boolean>;
@@ -169,6 +177,7 @@ export interface SiftAPI {
     releaseUrl: string;
   }>;
   openExternalUrl: (url: string) => Promise<boolean>;
+  onMenuUndo: (cb: () => void) => () => void;
 }
 
 declare global {

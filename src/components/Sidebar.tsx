@@ -17,9 +17,27 @@ import {
   FolderPlus,
   RotateCcw,
   ChevronsUpDown,
+  GitBranch,
+  Pencil,
 } from 'lucide-react';
 import { AppView, BucketNode, SessionSummary, WorkspaceSnapshot } from '../types';
 import { formatBytes } from '../utils/format';
+
+const BUCKET_DRAG_MIME = 'application/x-sift-bucket';
+
+function getParentPath(bucketPath: string): string | null {
+  const idx = bucketPath.lastIndexOf('/');
+  return idx === -1 ? null : bucketPath.slice(0, idx);
+}
+
+function canDropBucket(sourcePath: string | null, targetParentPath: string | null): boolean {
+  if (!sourcePath) return false;
+  if (getParentPath(sourcePath) === targetParentPath) return false;
+  if (targetParentPath === null) return true;
+  if (targetParentPath === sourcePath) return false;
+  if (targetParentPath.startsWith(`${sourcePath}/`)) return false;
+  return true;
+}
 
 interface SidebarProps {
   snapshot: WorkspaceSnapshot;
@@ -31,11 +49,14 @@ interface SidebarProps {
   onSelectBucketForTable: (bucketPath: string | null) => void;
   onSetActiveBucket: (bucketPath: string | null) => void;
   onCreateBucket: (relativePath: string) => void;
+  onMoveBucket: (sourceBucketPath: string, targetParentPath: string | null) => void;
+  onOpenBucketGraph: () => void;
   onOpenSettings: () => void;
   onOpenExport: () => void;
   onOpenSessionsHub: () => void;
   onOpenNewSession: () => void;
   onOpenResetSession: () => void;
+  onRenameSession: (rootPath: string, newName: string) => void;
   onSwitchSession: (rootPath: string) => void;
   onRevealWorkspace: () => void;
   onRevealDeleted: () => void;
@@ -51,11 +72,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectBucketForTable,
   onSetActiveBucket,
   onCreateBucket,
+  onMoveBucket,
+  onOpenBucketGraph,
   onOpenSettings,
   onOpenExport,
   onOpenSessionsHub,
   onOpenNewSession,
   onOpenResetSession,
+  onRenameSession,
   onSwitchSession,
   onRevealWorkspace,
   onRevealDeleted,
@@ -64,6 +88,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [creatingUnder, setCreatingUnder] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [renamingSession, setRenamingSession] = useState(false);
+  const [sessionDraft, setSessionDraft] = useState('');
+  const [draggingBucket, setDraggingBucket] = useState<string | null>(null);
+  const [dropBucketTarget, setDropBucketTarget] = useState<string | '__root__' | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -108,9 +136,52 @@ export const Sidebar: React.FC<SidebarProps> = ({
       const isSelected = activeView === 'table' && selectedTableBucket === node.path;
       const isSaveTarget = activeBucket === node.path;
 
+      const isDropOver = dropBucketTarget === node.path;
+
       return (
         <div key={node.path}>
-          <div style={{ display: 'flex', alignItems: 'center', paddingLeft: depth * 12, gap: 2 }}>
+          <div
+            draggable
+            onDragStart={(e) => {
+              e.stopPropagation();
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData(BUCKET_DRAG_MIME, node.path);
+              e.dataTransfer.setData('text/plain', node.path);
+              setDraggingBucket(node.path);
+            }}
+            onDragEnd={() => {
+              setDraggingBucket(null);
+              setDropBucketTarget(null);
+            }}
+            onDragOver={(e) => {
+              if (!canDropBucket(draggingBucket, node.path)) return;
+              e.preventDefault();
+              e.stopPropagation();
+              e.dataTransfer.dropEffect = 'move';
+              if (dropBucketTarget !== node.path) setDropBucketTarget(node.path);
+            }}
+            onDragLeave={() => {
+              if (dropBucketTarget === node.path) setDropBucketTarget(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const src = draggingBucket || e.dataTransfer.getData(BUCKET_DRAG_MIME);
+              setDraggingBucket(null);
+              setDropBucketTarget(null);
+              if (canDropBucket(src, node.path)) {
+                onMoveBucket(src, node.path);
+              }
+            }}
+            className={isDropOver ? 'sidebar-bucket-drop-over' : ''}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              paddingLeft: depth * 12,
+              gap: 2,
+              opacity: draggingBucket === node.path ? 0.4 : 1,
+            }}
+          >
             <button
               className="btn-ghost"
               style={{
@@ -235,6 +306,50 @@ export const Sidebar: React.FC<SidebarProps> = ({
           position: 'relative',
         }}
       >
+        {renamingSession ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <input
+              className="input"
+              autoFocus
+              value={sessionDraft}
+              onChange={(e) => setSessionDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const trimmed = sessionDraft.trim();
+                  if (trimmed && trimmed !== config.sessionName) {
+                    onRenameSession(config.rootPath, trimmed);
+                  }
+                  setRenamingSession(false);
+                }
+                if (e.key === 'Escape') setRenamingSession(false);
+              }}
+              placeholder="Session name…"
+              style={{ flex: 1, minWidth: 0, padding: '5px 8px', fontSize: 12 }}
+            />
+            <button
+              className="btn btn-icon"
+              style={{ width: 26, height: 26, flexShrink: 0 }}
+              title="Save session name"
+              onClick={() => {
+                const trimmed = sessionDraft.trim();
+                if (trimmed && trimmed !== config.sessionName) {
+                  onRenameSession(config.rootPath, trimmed);
+                }
+                setRenamingSession(false);
+              }}
+            >
+              <Check size={12} />
+            </button>
+            <button
+              className="btn btn-icon btn-ghost"
+              style={{ width: 26, height: 26, flexShrink: 0 }}
+              title="Cancel"
+              onClick={() => setRenamingSession(false)}
+            >
+              <X size={12} />
+            </button>
+          </div>
+        ) : (
         <div
           style={{
             display: 'flex',
@@ -328,6 +443,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
         </div>
+        )}
 
         {/* Session Switcher Popover */}
         {menuOpen && (
@@ -375,6 +491,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span className="nav-count" style={{ fontFamily: 'var(--font-mono)', fontSize: 10 }}>
                 ⌘N
               </span>
+            </button>
+            <button
+              className="nav-item"
+              style={{ fontSize: 12.5, padding: '7px 9px' }}
+              onClick={() => {
+                setMenuOpen(false);
+                setSessionDraft(config.sessionName);
+                setRenamingSession(true);
+              }}
+            >
+              <Pencil size={13.5} />
+              Rename Session…
             </button>
             <button
               className="nav-item"
@@ -477,29 +605,74 @@ export const Sidebar: React.FC<SidebarProps> = ({
         className="sidebar-section"
         style={{ flex: 1, overflowY: 'auto', minHeight: 0, paddingTop: 6 }}
       >
-        <div className="sidebar-label">
-          <span>Buckets</span>
-          <button
-            className="btn-ghost"
-            style={{
-              border: 'none',
-              cursor: 'pointer',
-              color: 'var(--text-secondary)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 20,
-              height: 20,
-              borderRadius: 5,
-            }}
-            title="New Bucket"
-            onClick={() => {
-              setCreatingUnder('');
-              setNewName('');
-            }}
-          >
-            <Plus size={13} />
-          </button>
+        <div
+          className={`sidebar-label ${dropBucketTarget === '__root__' ? 'sidebar-bucket-drop-over' : ''}`}
+          onDragOver={(e) => {
+            if (!canDropBucket(draggingBucket, null)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = 'move';
+            if (dropBucketTarget !== '__root__') setDropBucketTarget('__root__');
+          }}
+          onDragLeave={() => {
+            if (dropBucketTarget === '__root__') setDropBucketTarget(null);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const src = draggingBucket || e.dataTransfer.getData(BUCKET_DRAG_MIME);
+            setDraggingBucket(null);
+            setDropBucketTarget(null);
+            if (canDropBucket(src, null)) {
+              onMoveBucket(src, null);
+            }
+          }}
+          title={draggingBucket ? 'Drop here to move bucket to root (_Saved)' : undefined}
+        >
+          <span>{dropBucketTarget === '__root__' ? 'Drop to Root' : 'Buckets'}</span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+            {buckets.length > 0 && (
+              <button
+                className="btn-ghost"
+                style={{
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: 'var(--text-secondary)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 20,
+                  height: 20,
+                  borderRadius: 5,
+                }}
+                title="Open Bucket Map (drag & reorganize)"
+                onClick={onOpenBucketGraph}
+              >
+                <GitBranch size={12} />
+              </button>
+            )}
+            <button
+              className="btn-ghost"
+              style={{
+                border: 'none',
+                cursor: 'pointer',
+                color: 'var(--text-secondary)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 20,
+                height: 20,
+                borderRadius: 5,
+              }}
+              title="New Bucket"
+              onClick={() => {
+                setCreatingUnder('');
+                setNewName('');
+              }}
+            >
+              <Plus size={13} />
+            </button>
+          </div>
         </div>
 
         {creatingUnder === '' && (

@@ -353,6 +353,30 @@ export class WorkspaceManager {
     return this.getSnapshot();
   }
 
+  public renameSession(
+    rootPath: string,
+    newName: string
+  ): { snapshot: WorkspaceSnapshot | null; sessions: SessionSummary[] } {
+    const clean = newName.trim();
+    if (!clean) throw new Error('Session name cannot be empty');
+    if (!fs.existsSync(rootPath)) throw new Error('Session folder not found');
+
+    const resolvedTarget = path.resolve(rootPath);
+    if (this.config && path.resolve(this.config.rootPath) === resolvedTarget) {
+      this.config = { ...this.config, sessionName: clean };
+      this.writeMeta(false);
+      return { snapshot: this.getSnapshot(), sessions: this.listSessions() };
+    }
+
+    const meta = this.readMeta(resolvedTarget);
+    meta.sessionName = clean;
+    writeJsonAtomic(path.join(resolvedTarget, META_FILENAME), meta);
+    return {
+      snapshot: this.config ? this.getSnapshot() : null,
+      sessions: this.listSessions(),
+    };
+  }
+
   private ensureZoneDirs() {
     if (!this.config) return;
     fs.mkdirSync(this.config.rawDir, { recursive: true });
@@ -565,6 +589,86 @@ export class WorkspaceManager {
     }
     fs.mkdirSync(targetDir, { recursive: true });
     return { bucketPath: cleanRel, snapshot: this.getSnapshot() };
+  }
+
+  public moveBucket(
+    sourceBucketPath: string,
+    targetParentPath: string | null
+  ): { bucketPath: string; snapshot: WorkspaceSnapshot } {
+    if (!this.config) throw new Error('No session open');
+
+    const normalizeRel = (rel: string) =>
+      rel
+        .split(/[\\/]/)
+        .map((seg) => seg.trim())
+        .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..');
+
+    const srcSegments = normalizeRel(sourceBucketPath);
+    if (srcSegments.length === 0) throw new Error('Invalid source bucket path');
+    const cleanSrc = srcSegments.join('/');
+
+    const dstParentSegments = targetParentPath ? normalizeRel(targetParentPath) : [];
+    const cleanDstParent = dstParentSegments.length > 0 ? dstParentSegments.join('/') : null;
+
+    // Prevent moving a bucket into itself or one of its own descendants
+    if (
+      cleanDstParent &&
+      (cleanDstParent === cleanSrc || cleanDstParent.startsWith(`${cleanSrc}/`))
+    ) {
+      throw new Error('Cannot move a bucket into itself or its sub-bucket');
+    }
+
+    const srcFull = path.join(this.config.savedDir, ...srcSegments);
+    const dstParentFull = cleanDstParent
+      ? path.join(this.config.savedDir, ...dstParentSegments)
+      : this.config.savedDir;
+
+    if (
+      !this.isInsideDir(srcFull, this.config.savedDir) ||
+      !this.isInsideDir(dstParentFull, this.config.savedDir)
+    ) {
+      throw new Error('Invalid bucket path');
+    }
+    if (!fs.existsSync(srcFull) || !fs.statSync(srcFull).isDirectory()) {
+      throw new Error('Source bucket not found');
+    }
+
+    // Already under this parent — no-op
+    if (path.resolve(path.dirname(srcFull)) === path.resolve(dstParentFull)) {
+      return { bucketPath: cleanSrc, snapshot: this.getSnapshot() };
+    }
+
+    fs.mkdirSync(dstParentFull, { recursive: true });
+
+    const baseName = srcSegments[srcSegments.length - 1];
+    let finalName = baseName;
+    let dstFull = path.join(dstParentFull, finalName);
+    let counter = 2;
+    while (fs.existsSync(dstFull)) {
+      finalName = `${baseName} (${counter})`;
+      dstFull = path.join(dstParentFull, finalName);
+      counter++;
+    }
+
+    fs.renameSync(srcFull, dstFull);
+
+    // Remap recorded origin paths for any files inside the moved directory tree
+    const oldPrefix = `${path.resolve(srcFull)}${path.sep}`;
+    const newPrefix = `${path.resolve(dstFull)}${path.sep}`;
+    const updatedOrigins: Record<string, OriginRecord> = {};
+    for (const [k, v] of Object.entries(this.origins)) {
+      const resolvedKey = path.resolve(k);
+      if (resolvedKey.startsWith(oldPrefix)) {
+        updatedOrigins[newPrefix + resolvedKey.slice(oldPrefix.length)] = v;
+      } else {
+        updatedOrigins[k] = v;
+      }
+    }
+    this.origins = updatedOrigins;
+    this.writeMeta(false);
+
+    const newBucketPath = cleanDstParent ? `${cleanDstParent}/${finalName}` : finalName;
+    return { bucketPath: newBucketPath, snapshot: this.getSnapshot() };
   }
 
   private triageFileInternal(

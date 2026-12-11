@@ -10,6 +10,9 @@ import {
   Film,
   Music,
   FileText,
+  Pencil,
+  Check,
+  X,
 } from 'lucide-react';
 import { IngestMode, SessionSummary } from '../types';
 import { formatBytes, formatDateTime } from '../utils/format';
@@ -20,6 +23,7 @@ interface WelcomeStagingProps {
   onToggleTheme: () => void;
   onOpenExisting: () => void;
   onOpenSession: (rootPath: string) => void;
+  onRenameSession: (rootPath: string, newName: string) => void;
   onDropFiles: (paths: string[], mode: IngestMode) => void;
 }
 
@@ -29,10 +33,13 @@ export const WelcomeStaging: React.FC<WelcomeStagingProps> = ({
   onToggleTheme,
   onOpenExisting,
   onOpenSession,
+  onRenameSession,
   onDropFiles,
 }) => {
   const [ingestMode, setIngestMode] = useState<IngestMode>('move');
   const [dragging, setDragging] = useState(false);
+  const [renamingRoot, setRenamingRoot] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -237,22 +244,6 @@ export const WelcomeStaging: React.FC<WelcomeStagingProps> = ({
             </div>
           </div>
         </div>
-
-        {/* Quiet Footer */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            fontSize: 11.5,
-            color: 'var(--text-tertiary)',
-            paddingTop: 16,
-            borderTop: '1px solid var(--border-subtle)',
-          }}
-        >
-          <span className="transport-dot" style={{ background: 'var(--accent-save)' }} />
-          <span>100% Offline · Non-destructive</span>
-        </div>
       </aside>
 
       {/* Right Studio Canvas: Interactive Drop Field + Sessions */}
@@ -421,10 +412,14 @@ export const WelcomeStaging: React.FC<WelcomeStagingProps> = ({
                   const thinkPct = total > 0 ? (s.thinkCount / total) * 100 : 0;
                   const delPct = total > 0 ? (s.deletedCount / total) * 100 : 0;
 
+                  const isRenaming = renamingRoot === s.rootPath;
+
                   return (
-                    <button
+                    <div
                       key={s.rootPath}
-                      onClick={() => onOpenSession(s.rootPath)}
+                      onClick={() => {
+                        if (!isRenaming) onOpenSession(s.rootPath);
+                      }}
                       style={{
                         width: '100%',
                         display: 'flex',
@@ -432,10 +427,9 @@ export const WelcomeStaging: React.FC<WelcomeStagingProps> = ({
                         justifyContent: 'space-between',
                         padding: '13px 16px',
                         background: 'transparent',
-                        border: 'none',
                         borderTop: idx > 0 ? '1px solid var(--border-subtle)' : 'none',
                         color: 'var(--text-primary)',
-                        cursor: 'pointer',
+                        cursor: isRenaming ? 'default' : 'pointer',
                         textAlign: 'left',
                         fontFamily: 'var(--font-sans)',
                         gap: 16,
@@ -446,18 +440,65 @@ export const WelcomeStaging: React.FC<WelcomeStagingProps> = ({
                     >
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span
-                            style={{
-                              fontSize: 13.5,
-                              fontWeight: 500,
-                              letterSpacing: '-0.01em',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {s.name}
-                          </span>
+                          {isRenaming ? (
+                            <div
+                              style={{ display: 'flex', alignItems: 'center', gap: 5, flex: 1, maxWidth: 320 }}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <input
+                                className="input"
+                                autoFocus
+                                value={renameDraft}
+                                onChange={(e) => setRenameDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    const trimmed = renameDraft.trim();
+                                    if (trimmed && trimmed !== s.name) {
+                                      onRenameSession(s.rootPath, trimmed);
+                                    }
+                                    setRenamingRoot(null);
+                                  }
+                                  if (e.key === 'Escape') setRenamingRoot(null);
+                                }}
+                                style={{ flex: 1, padding: '4px 8px', fontSize: 12.5 }}
+                              />
+                              <button
+                                className="btn btn-icon"
+                                style={{ width: 25, height: 25 }}
+                                title="Save"
+                                onClick={() => {
+                                  const trimmed = renameDraft.trim();
+                                  if (trimmed && trimmed !== s.name) {
+                                    onRenameSession(s.rootPath, trimmed);
+                                  }
+                                  setRenamingRoot(null);
+                                }}
+                              >
+                                <Check size={12} />
+                              </button>
+                              <button
+                                className="btn btn-icon btn-ghost"
+                                style={{ width: 25, height: 25 }}
+                                title="Cancel"
+                                onClick={() => setRenamingRoot(null)}
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          ) : (
+                            <span
+                              style={{
+                                fontSize: 13.5,
+                                fontWeight: 500,
+                                letterSpacing: '-0.01em',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {s.name}
+                            </span>
+                          )}
                           {s.wasInterrupted && (
                             <span
                               style={{
@@ -487,8 +528,22 @@ export const WelcomeStaging: React.FC<WelcomeStagingProps> = ({
                         </div>
                       </div>
 
-                      {/* Mini visual progress bar */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
+                      {/* Mini visual progress bar + rename */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                        {!isRenaming && (
+                          <button
+                            className="btn btn-icon btn-ghost"
+                            style={{ width: 26, height: 26 }}
+                            title="Rename session"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRenamingRoot(s.rootPath);
+                              setRenameDraft(s.name);
+                            }}
+                          >
+                            <Pencil size={12.5} />
+                          </button>
+                        )}
                         <div
                           style={{
                             width: 72,
@@ -505,7 +560,7 @@ export const WelcomeStaging: React.FC<WelcomeStagingProps> = ({
                         </div>
                         <ArrowRight size={14} color="var(--text-tertiary)" />
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>

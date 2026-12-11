@@ -236,7 +236,16 @@ export const FilePreview: React.FC<FilePreviewProps> = ({ file, mediaToggleSigna
           controls
           muted={muted}
           playsInline
-          onPointerDown={stopDrag}
+          tabIndex={-1}
+          onPointerDown={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            // Only block card-drag in the bottom native controls bar so the video body remains swipeable
+            if (rect.bottom - e.clientY <= 68) {
+              e.stopPropagation();
+            }
+          }}
+          onPointerUp={(e) => e.currentTarget.blur()}
+          onSeeked={(e) => e.currentTarget.blur()}
           style={{
             width: '100%',
             height: '100%',
