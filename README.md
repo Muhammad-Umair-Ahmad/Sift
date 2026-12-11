@@ -1,60 +1,73 @@
-<div align="center">
-  <img src="public/app-icon.png" alt="Sift Icon" width="96" height="96" />
-  <h1>Sift</h1>
-  <p><strong>Offline macOS file triage &amp; organization studio</strong> — swipe, bucket, and analyze any media or document.</p>
+# Sift
 
-  <p>
-    <img src="https://img.shields.io/badge/platform-macOS-black?style=flat-square&logo=apple" alt="macOS" />
-    <img src="https://img.shields.io/badge/Electron-34-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 34" />
-    <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19" />
-    <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
-  </p>
-</div>
+**Offline macOS File Triage & Organization Studio**
+
+Sift is a desktop application for rapidly sorting, bucketing, and analyzing large collections of media, documents, and mixed files—completely offline. Built with Electron, React, and TypeScript, it turns messy folders into organized buckets with full undo and restore-to-origin safety.
 
 ---
 
-## Overview
+## Key Features
 
-**Sift** is a fast, 100% offline desktop studio for macOS built to help you clean up, sort, and organize large folders of photos, videos, documents, and mixed files without uploading anything to the cloud.
+- **Staging & Folder Workspaces:** Open any existing folder on disk or create a dedicated staging session. Sift automatically resumes your last active session on launch.
+- **Swipe Triage:** Review files one by one and sort them into **Save** (with optional nested **Buckets**), **Think** (review queue), or **Delete**.
+- **Think Queue:** Revisit undecided files in a dedicated queue without losing your place.
+- **Library Table:** Search, filter, bulk-move, and rename files across zones and buckets.
+- **Analytics Dashboard:** Inspect file counts, storage breakdown, and session progress.
+- **Undo & Restore to Origin:** Step-by-step undo for triage actions, plus one-click restore to move individual files or an entire session back to their original locations on disk.
+- **macOS Native Integration:** Built-in support for Quick Look, Reveal in Finder, and Open with Default App.
+- **In-App Update Check:** Automatically checks GitHub Releases on launch and notifies you when a newer version is available.
 
-## Features
+---
 
-- **Swipe Triage Deck** — Rapidly sort files into **Save**, **Think**, or **Delete** zones with keyboard shortcuts or mouse/trackpad gestures.
-- **Custom Buckets** — Route saved files directly into nested custom buckets as you triage.
-- **Rich Previews & Quick Look** — Inspect images, videos, audio, text files, or trigger native macOS Quick Look (`Space`) right inside the app.
-- **Library Table & Bulk Actions** — Switch to table view to filter, search, rename, or bulk-move files across zones.
-- **Analytics Dashboard** — Visualize storage reclaimed, file type breakdowns, and session progress.
-- **Safe Staging & Undo** — Undo triage actions, restore files to their original locations, or export sorted buckets when you're ready.
+## Supported Formats
 
-## Getting Started
+| Category | Formats | In-App Preview |
+| :--- | :--- | :--- |
+| **Images** | `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`, `.bmp`, `.svg`, `.ico`, `.avif` | Native inline viewer with zoom |
+| **HEIC & Camera RAW** | `.heic`, `.heif`, `.tiff`, `.tif`, `.dng`, `.cr2`, `.cr3`, `.nef`, `.arw`, `.raf`, `.orf`, `.rw2`, `.pef`, `.srw`, `.jp2`, `.tga`, `.psd` | Transcoded on macOS via `sips` (cached) |
+| **Video** | `.mp4`, `.mov`, `.m4v`, `.webm`, `.mkv`, `.avi`, `.ogv`, `.3gp`, `.3g2`, `.flv`, `.f4v`, `.wmv`, `.ts`, `.mts`, `.m2ts`, `.vob`, `.mpg`, `.mpeg`, `.rm`, `.rmvb`, `.asf`, `.divx` | Inline player with HTTP range streaming |
+| **Audio** | `.mp3`, `.wav`, `.ogg`, `.m4a`, `.flac`, `.aac`, `.wma`, `.opus`, `.aiff`, `.mid` | Inline audio player |
+| **PDF** | `.pdf` | Native inline PDF viewer |
+| **Text & Code** | `.txt`, `.md`, `.json`, `.csv`, `.tsv`, `.xml`, `.yaml`, `.yml`, `.toml`, `.ini`, `.log`, `.js`, `.ts`, `.tsx`, `.jsx`, `.py`, `.rb`, `.go`, `.rs`, `.java`, `.c`, `.cpp`, `.h`, `.cs`, `.swift`, `.kt`, `.php`, `.html`, `.css`, `.scss`, `.sql`, `.sh`, `.zsh` | Monospace preview (first 64 KB) |
+| **Documents** | `.docx`, `.xlsx`, `.xls`, `.ods`, `.epub` | Rendered inline (`mammoth`, `xlsx`, `epubjs`) |
+| **Apple & Office** | `.pages`, `.numbers`, `.key`, `.pptx`, `.ppt`, `.doc`, `.odt`, `.odp`, `.rtf` | macOS `qlmanage` preview image |
+| **Archives & Other** | `.zip`, `.tar`, `.gz`, `.tgz`, `.rar`, `.7z`, `.bz2`, `.xz`, `.dmg`, `.iso`, and any other extension | Metadata card + Quick Look / Open External |
 
-### Prerequisites
+---
 
-- **macOS** (Apple Silicon / Intel)
-- **Node.js** 18+ and **npm**
+## User Manual
 
-### Development
+### 1. Starting a Session
+1. Launch **Sift**.
+2. Drag and drop files or folders onto the welcome screen, or choose **Open Existing Folder** / **New Staging Session**.
+3. Choose whether dragged files should be **copied** or **moved** into the workspace.
+
+### 2. Triaging Files
+- Use **Swipe** view to inspect each file inline and send it to **Save** (optionally assigning a bucket), **Think**, or **Delete**.
+- Switch to **Think Queue** to make final decisions on deferred files.
+- Use **Library** to filter by zone or bucket, rename files, or bulk-move selections.
+
+### 3. Exporting & Recovering
+- **Export:** Copy or move your organized buckets to any destination folder on disk.
+- **Undo:** Revert your most recent triage action.
+- **Restore to Origin:** Move tracked files back to their pre-drag locations on disk at any time.
+
+---
+
+## Development & Build Commands
+
+Run all commands from the `deleter/` directory:
 
 ```bash
-# Install dependencies
-npm install
-
-# Run Vite + Electron in development mode
+# Start Vite + Electron in development mode (live reload)
 npm run dev
-```
 
-### Build
-
-```bash
-# Type-check and build frontend + Electron main process
+# Compile TypeScript and Vite production bundles (dist/ and dist-electron/)
 npm run build
 
-# Package Sift.app into release/
+# Build and refresh release/Sift.app
 npm run dist:mac
+
+# Build release/Sift.app and replace /Applications/Sift.app (quit Sift first)
+npm run install:mac
 ```
-
-## Tech Stack
-
-- **Desktop:** Electron 34, `electron-builder`
-- **Frontend:** React 19, TypeScript, Vite
-- **UI & Charts:** `lucide-react`, `recharts`

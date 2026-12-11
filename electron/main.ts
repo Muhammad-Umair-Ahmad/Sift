@@ -70,8 +70,16 @@ const TRANSCODE_IMAGE_EXTS = new Set([
   '.raf', '.orf', '.rw2', '.pef', '.srw', '.jp2', '.tga', '.psd',
 ]);
 
+const QL_THUMB_EXTS = new Set([
+  '.pages', '.numbers', '.key', '.pptx', '.ppt', '.doc', '.odt', '.odp', '.rtf',
+]);
+
 async function getDisplayableImagePath(filePath: string, ext: string, stat: fs.Stats): Promise<{ path: string; mime: string } | null> {
-  if (process.platform !== 'darwin' || !TRANSCODE_IMAGE_EXTS.has(ext)) return null;
+  if (process.platform !== 'darwin') return null;
+  const isSips = TRANSCODE_IMAGE_EXTS.has(ext);
+  const isQl = QL_THUMB_EXTS.has(ext);
+  if (!isSips && !isQl) return null;
+
   const { execFile } = await import('child_process');
   const { promisify } = await import('util');
   const crypto = await import('crypto');
@@ -84,12 +92,27 @@ async function getDisplayableImagePath(filePath: string, ext: string, stat: fs.S
     .createHash('sha1')
     .update(`${filePath}:${stat.mtimeMs}:${stat.size}`)
     .digest('hex');
-  const cachedPath = path.join(cacheDir, `${key}.jpg`);
 
-  if (!fs.existsSync(cachedPath)) {
-    await execFileAsync('sips', ['-s', 'format', 'jpeg', filePath, '--out', cachedPath]);
+  if (isSips) {
+    const cachedPath = path.join(cacheDir, `${key}.jpg`);
+    if (!fs.existsSync(cachedPath)) {
+      await execFileAsync('sips', ['-s', 'format', 'jpeg', filePath, '--out', cachedPath]);
+    }
+    return { path: cachedPath, mime: 'image/jpeg' };
   }
-  return { path: cachedPath, mime: 'image/jpeg' };
+
+  const cachedPng = path.join(cacheDir, `${key}.png`);
+  if (!fs.existsSync(cachedPng)) {
+    const qlOutDir = path.join(cacheDir, `ql-${key}`);
+    fs.mkdirSync(qlOutDir, { recursive: true });
+    await execFileAsync('qlmanage', ['-t', '-s', '1600', '-o', qlOutDir, filePath]);
+    const produced = path.join(qlOutDir, `${path.basename(filePath)}.png`);
+    if (fs.existsSync(produced)) {
+      fs.renameSync(produced, cachedPng);
+    }
+    fs.rmSync(qlOutDir, { recursive: true, force: true });
+  }
+  return fs.existsSync(cachedPng) ? { path: cachedPng, mime: 'image/png' } : null;
 }
 
 function registerMediaProtocol() {

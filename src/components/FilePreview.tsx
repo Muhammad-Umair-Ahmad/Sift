@@ -15,6 +15,14 @@ import {
 } from 'lucide-react';
 import { FileItem } from '../types';
 import { formatBytes, formatDate, KIND_META } from '../utils/format';
+import mammoth from 'mammoth';
+import * as XLSX from 'xlsx';
+import ePub from 'epubjs';
+
+const QL_THUMB_EXTS = new Set([
+  '.pages', '.numbers', '.key', '.pptx', '.ppt', '.doc', '.odt', '.odp', '.rtf',
+]);
+const SHEET_EXTS = new Set(['.xlsx', '.xls', '.ods']);
 
 interface FilePreviewProps {
   file: FileItem;
@@ -24,6 +32,8 @@ interface FilePreviewProps {
 export const FilePreview: React.FC<FilePreviewProps> = ({ file, mediaToggleSignal }) => {
   const [textData, setTextData] = useState<{ content: string; truncated: boolean } | null>(null);
   const [textError, setTextError] = useState<string | null>(null);
+  const [docHtml, setDocHtml] = useState<string | null>(null);
+  const [docError, setDocError] = useState<string | null>(null);
   const [imageError, setImageError] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -31,6 +41,7 @@ export const FilePreview: React.FC<FilePreviewProps> = ({ file, mediaToggleSigna
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const epubContainerRef = useRef<HTMLDivElement | null>(null);
   const lastSignalRef = useRef<number>(mediaToggleSignal);
 
   useEffect(() => {
@@ -38,6 +49,8 @@ export const FilePreview: React.FC<FilePreviewProps> = ({ file, mediaToggleSigna
     setZoomed(false);
     setTextData(null);
     setTextError(null);
+    setDocHtml(null);
+    setDocError(null);
     setIsPlaying(false);
 
     if (file.kind === 'text') {
@@ -54,7 +67,61 @@ export const FilePreview: React.FC<FilePreviewProps> = ({ file, mediaToggleSigna
         cancelled = true;
       };
     }
-  }, [file.path, file.kind]);
+
+    if (file.kind === 'document') {
+      const ext = file.ext.toLowerCase();
+      let cancelled = false;
+
+      if (ext === '.docx' || SHEET_EXTS.has(ext)) {
+        fetch(file.mediaUrl)
+          .then((r) => r.arrayBuffer())
+          .then(async (buf) => {
+            if (cancelled) return;
+            if (ext === '.docx') {
+              const res = await mammoth.convertToHtml({ arrayBuffer: buf });
+              if (!cancelled) setDocHtml(res.value || '<p>(Empty document)</p>');
+            } else {
+              const wb = XLSX.read(buf, { type: 'array' });
+              const sheetsHtml = wb.SheetNames.slice(0, 3)
+                .map((name) => `<h4>${name}</h4>${XLSX.utils.sheet_to_html(wb.Sheets[name])}`)
+                .join('');
+              if (!cancelled) setDocHtml(sheetsHtml || '<p>(Empty spreadsheet)</p>');
+            }
+          })
+          .catch((err) => {
+            if (!cancelled) setDocError(String(err));
+          });
+        return () => {
+          cancelled = true;
+        };
+      }
+
+      if (ext === '.epub' && epubContainerRef.current) {
+        const container = epubContainerRef.current;
+        container.innerHTML = '';
+        let rendition: ReturnType<ReturnType<typeof ePub>['renderTo']> | null = null;
+        fetch(file.mediaUrl)
+          .then((r) => r.arrayBuffer())
+          .then((buf) => {
+            if (cancelled) return;
+            const book = ePub(buf);
+            rendition = book.renderTo(container, { width: '100%', height: '100%' });
+            rendition.display();
+          })
+          .catch((err) => {
+            if (!cancelled) setDocError(String(err));
+          });
+        return () => {
+          cancelled = true;
+          try {
+            rendition?.destroy();
+          } catch {
+            // ignore
+          }
+        };
+      }
+    }
+  }, [file.path, file.kind, file.ext, file.mediaUrl]);
 
   useEffect(() => {
     if (mediaToggleSignal === lastSignalRef.current) return;
@@ -313,6 +380,85 @@ export const FilePreview: React.FC<FilePreviewProps> = ({ file, mediaToggleSigna
         </pre>
       </div>
     );
+  }
+
+  if (file.kind === 'document') {
+    const ext = file.ext.toLowerCase();
+
+    if (ext === '.docx' || SHEET_EXTS.has(ext)) {
+      return (
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            background: 'var(--bg-surface)',
+          }}
+        >
+          <div
+            style={{
+              padding: '8px 14px',
+              borderBottom: '1px solid var(--border-hairline)',
+              fontSize: 12,
+              color: 'var(--text-secondary)',
+            }}
+          >
+            Document Preview ({file.ext})
+          </div>
+          <div
+            style={{
+              flex: 1,
+              overflow: 'auto',
+              padding: 20,
+              color: 'var(--text-primary)',
+              fontSize: 13.5,
+              lineHeight: 1.6,
+              userSelect: 'text',
+            }}
+            dangerouslySetInnerHTML={{
+              __html: docError
+                ? `<p>Unable to preview: ${docError}</p>`
+                : docHtml ?? '<p>Loading…</p>',
+            }}
+          />
+        </div>
+      );
+    }
+
+    if (ext === '.epub') {
+      return (
+        <div style={{ width: '100%', height: '100%', background: '#fff', position: 'relative' }}>
+          {docError ? (
+            <div style={{ padding: 24, color: '#333' }}>Unable to preview EPUB: {docError}</div>
+          ) : (
+            <div ref={epubContainerRef} style={{ width: '100%', height: '100%' }} />
+          )}
+        </div>
+      );
+    }
+
+    if (QL_THUMB_EXTS.has(ext) && !imageError) {
+      return (
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: 'var(--bg-media)',
+          }}
+        >
+          <img
+            src={file.mediaUrl}
+            alt={file.name}
+            onError={() => setImageError(true)}
+            style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+          />
+        </div>
+      );
+    }
   }
 
   // Fallback / Generic / Office / Archive / Unsupported Image (HEIC/RAW)
